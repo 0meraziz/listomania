@@ -1,0 +1,103 @@
+// Prisma schema for Listomania - Places Management App
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// User model - synced with Clerk authentication
+model User {
+  id        String   @id @default(cuid())
+  clerkId   String   @unique
+  email     String   @unique
+  name      String?
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  folders Folder[]
+  places  Place[]
+  tags    Tag[]
+
+  @@index([clerkId])
+}
+
+// Folder model - supports 2-level nesting via parentId
+model Folder {
+  id        String   @id @default(cuid())
+  name      String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId String?
+  parent   Folder?  @relation("FolderNesting", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[] @relation("FolderNesting")
+  places   Place[]
+
+  @@index([userId])
+  @@index([parentId])
+}
+
+// Place model - core entity for saved locations
+model Place {
+  id           String   @id @default(cuid())
+  title        String
+  note         String?
+  googleMapsUrl String
+  placeId      String?  // Extracted from Google Maps URL
+  lat          Float?
+  lng          Float?
+  address      String?
+  category     String?  // Enriched from Google Places API
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  userId   String
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folderId String
+  folder   Folder     @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  tags     PlaceTag[]
+
+  // Full-text search index
+  @@index([userId])
+  @@index([folderId])
+  @@index([placeId])
+}
+
+// Tag model - user-defined tags with emoji and color
+model Tag {
+  id        String   @id @default(cuid())
+  name      String
+  emoji     String?
+  color     String   @default("#6b7280") // gray-500
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  userId String
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  places PlaceTag[]
+
+  @@unique([userId, name]) // Unique tag names per user
+  @@index([userId])
+}
+
+// Junction table for Place-Tag many-to-many relationship
+model PlaceTag {
+  placeId String
+  place   Place  @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  tagId   String
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([placeId, tagId])
+  @@index([placeId])
+  @@index([tagId])
+}
