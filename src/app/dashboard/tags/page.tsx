@@ -8,6 +8,7 @@ import {
   Trash2,
   Check,
   X,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { useTags } from "@/lib/api";
 
 // Predefined color palette
 const COLOR_PALETTE = [
@@ -51,14 +53,13 @@ const EMOJI_SUGGESTIONS = [
   "📚", "🛒", "🌄", "⛩️", "🍕", "🍜", "🍣", "🎶",
 ];
 
-// Mock tags - will be replaced with real data
-const mockTags = [
-  { id: "1", name: "Restaurant", emoji: "🍽️", color: "#ef4444", placeCount: 45 },
-  { id: "2", name: "Bar", emoji: "🍺", color: "#f97316", placeCount: 23 },
-  { id: "3", name: "Café", emoji: "☕", color: "#84cc16", placeCount: 18 },
-  { id: "4", name: "Museum", emoji: "🏛️", color: "#3b82f6", placeCount: 12 },
-  { id: "5", name: "Record Store", emoji: "🎵", color: "#8b5cf6", placeCount: 8 },
-];
+interface TagItem {
+  id: string;
+  name: string;
+  emoji: string | null;
+  color: string;
+  placeCount: number;
+}
 
 interface TagFormData {
   name: string;
@@ -67,56 +68,100 @@ interface TagFormData {
 }
 
 export default function TagsPage() {
-  const [tags, setTags] = useState(mockTags);
+  const { tags, loading, error, refetch } = useTags();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [editingTag, setEditingTag] = useState<typeof mockTags[0] | null>(null);
+  const [editingTag, setEditingTag] = useState<TagItem | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState<TagFormData>({
     name: "",
     emoji: "",
     color: "#6b7280",
   });
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (!formData.name.trim()) {
       toast.error("Tag name is required");
       return;
     }
 
-    const newTag = {
-      id: Date.now().toString(),
-      name: formData.name,
-      emoji: formData.emoji,
-      color: formData.color,
-      placeCount: 0,
-    };
+    try {
+      setIsSaving(true);
+      const response = await fetch("/api/tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formData.name,
+          emoji: formData.emoji || null,
+          color: formData.color,
+        }),
+      });
 
-    setTags([...tags, newTag]);
-    setIsCreateDialogOpen(false);
-    setFormData({ name: "", emoji: "", color: "#6b7280" });
-    toast.success("Tag created successfully");
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to create tag");
+      }
+
+      refetch();
+      setIsCreateDialogOpen(false);
+      setFormData({ name: "", emoji: "", color: "#6b7280" });
+      toast.success("Tag created successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create tag");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleUpdate = () => {
+  const handleUpdate = async () => {
     if (!editingTag || !formData.name.trim()) return;
 
-    setTags(
-      tags.map((t) =>
-        t.id === editingTag.id
-          ? { ...t, name: formData.name, emoji: formData.emoji, color: formData.color }
-          : t
-      )
-    );
-    setEditingTag(null);
-    setFormData({ name: "", emoji: "", color: "#6b7280" });
-    toast.success("Tag updated successfully");
+    try {
+      setIsSaving(true);
+      const response = await fetch(`/api/tags/${editingTag.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formData.name,
+          emoji: formData.emoji || null,
+          color: formData.color,
+        }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to update tag");
+      }
+
+      refetch();
+      setEditingTag(null);
+      setFormData({ name: "", emoji: "", color: "#6b7280" });
+      toast.success("Tag updated successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update tag");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setTags(tags.filter((t) => t.id !== id));
-    toast.success("Tag deleted successfully");
+  const handleDelete = async (id: string) => {
+    try {
+      const response = await fetch(`/api/tags/${id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to delete tag");
+      }
+
+      refetch();
+      toast.success("Tag deleted successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete tag");
+    }
   };
 
-  const openEditDialog = (tag: typeof mockTags[0]) => {
+  const openEditDialog = (tag: TagItem) => {
     setEditingTag(tag);
     setFormData({
       name: tag.name,
@@ -124,6 +169,14 @@ export default function TagsPage() {
       color: tag.color,
     });
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -309,11 +362,24 @@ export default function TagsPage() {
                 setEditingTag(null);
                 setFormData({ name: "", emoji: "", color: "#6b7280" });
               }}
+              disabled={isSaving}
             >
               Cancel
             </Button>
-            <Button onClick={editingTag ? handleUpdate : handleCreate}>
-              {editingTag ? "Save Changes" : "Create Tag"}
+            <Button 
+              onClick={editingTag ? handleUpdate : handleCreate}
+              disabled={isSaving || !formData.name.trim()}
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Saving...
+                </>
+              ) : editingTag ? (
+                "Save Changes"
+              ) : (
+                "Create Tag"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

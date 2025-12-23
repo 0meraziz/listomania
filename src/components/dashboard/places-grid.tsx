@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
-import { MapPin, ExternalLink, MoreHorizontal, Tag } from "lucide-react";
+import { MapPin, ExternalLink, MoreHorizontal, Tag, Trash2, Upload, FolderOpen, Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ViewMode } from "@/components/dashboard/header";
+import { PlaceDetailModal } from "@/components/dashboard/place-detail-modal";
+import { useTags } from "@/lib/api";
+import { toast } from "sonner";
 
 // Dynamic import for MapView to avoid SSR issues
 const MapView = dynamic(
@@ -26,8 +30,8 @@ export interface PlaceData {
   title: string;
   note: string | null;
   googleMapsUrl: string;
-  lat?: number | null;
-  lng?: number | null;
+  lat: number | null;
+  lng: number | null;
   folder?: { id: string; name: string } | string;
   tags: Array<{ id: string; name: string; emoji: string | null; color: string }>;
 }
@@ -102,6 +106,7 @@ const defaultMockPlaces: PlaceData[] = [
 interface PlaceCardProps {
   place: PlaceData;
   onClick?: () => void;
+  onDelete?: () => void;
 }
 
 function getFolderName(folder: PlaceData["folder"]): string {
@@ -110,7 +115,7 @@ function getFolderName(folder: PlaceData["folder"]): string {
   return folder.name;
 }
 
-function PlaceCard({ place, onClick }: PlaceCardProps) {
+function PlaceCard({ place, onClick, onDelete }: PlaceCardProps) {
   return (
     <Card
       className="group cursor-pointer transition-all hover:shadow-md hover:border-slate-300"
@@ -154,15 +159,22 @@ function PlaceCard({ place, onClick }: PlaceCardProps) {
                 <ExternalLink className="mr-2 h-4 w-4" />
                 Open in Google Maps
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onClick={(e) => {
+                e.stopPropagation();
+                onClick?.();
+              }}>
                 <Tag className="mr-2 h-4 w-4" />
                 Edit Tags
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete?.();
+                }}
                 className="text-red-600"
               >
+                <Trash2 className="mr-2 h-4 w-4" />
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -193,13 +205,62 @@ export interface PlacesGridProps {
   viewMode?: ViewMode;
   searchQuery?: string;
   places?: PlaceData[];
+  onPlaceDeleted?: () => void;
 }
 
-export function PlacesGrid({ viewMode = "grid", searchQuery, places }: PlacesGridProps) {
-  const [selectedPlace, setSelectedPlace] = useState<string | null>(null);
+export function PlacesGrid({ viewMode = "grid", searchQuery, places, onPlaceDeleted }: PlacesGridProps) {
+  const [selectedPlace, setSelectedPlace] = useState<PlaceData | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const { tags } = useTags();
 
   // Use provided places - only use mock data if places prop is not provided at all
   const placesToRender = places !== undefined ? places : defaultMockPlaces;
+
+  const handlePlaceClick = (place: PlaceData) => {
+    setSelectedPlace(place);
+    setIsModalOpen(true);
+  };
+
+  const handleDeletePlace = async (placeId: string) => {
+    try {
+      const response = await fetch(`/api/places/${placeId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Failed to delete place");
+      toast.success("Place deleted");
+      onPlaceDeleted?.();
+    } catch (error) {
+      toast.error("Failed to delete place");
+    }
+  };
+
+  const handleTagAdd = async (placeId: string, tagId: string) => {
+    try {
+      const response = await fetch(`/api/places/${placeId}/tags`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tagId }),
+      });
+      if (!response.ok) throw new Error("Failed to add tag");
+      toast.success("Tag added");
+      onPlaceDeleted?.(); // Refresh data
+    } catch (error) {
+      toast.error("Failed to add tag");
+    }
+  };
+
+  const handleTagRemove = async (placeId: string, tagId: string) => {
+    try {
+      const response = await fetch(`/api/places/${placeId}/tags?tagId=${tagId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Failed to remove tag");
+      toast.success("Tag removed");
+      onPlaceDeleted?.(); // Refresh data
+    } catch (error) {
+      toast.error("Failed to remove tag");
+    }
+  };
 
   // Filter places based on search query
   const filteredPlaces = placesToRender.filter((place: PlaceData) => {
@@ -216,21 +277,59 @@ export function PlacesGrid({ viewMode = "grid", searchQuery, places }: PlacesGri
 
   if (viewMode === "grid") {
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {filteredPlaces.map((place: PlaceData) => (
-          <PlaceCard
-            key={place.id}
-            place={place}
-            onClick={() => setSelectedPlace(place.id)}
-          />
-        ))}
-        {filteredPlaces.length === 0 && (
-          <div className="col-span-full text-center py-12">
-            <MapPin className="h-12 w-12 text-slate-300 mx-auto" />
-            <p className="mt-4 text-slate-500">No places found</p>
-          </div>
-        )}
-      </div>
+      <>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredPlaces.map((place: PlaceData) => (
+            <PlaceCard
+              key={place.id}
+              place={place}
+              onClick={() => handlePlaceClick(place)}
+              onDelete={() => handleDeletePlace(place.id)}
+            />
+          ))}
+          {filteredPlaces.length === 0 && (
+            <div className="col-span-full text-center py-12">
+              {searchQuery ? (
+                <>
+                  <Search className="h-12 w-12 text-slate-300 mx-auto" />
+                  <h3 className="mt-4 text-lg font-medium text-slate-600">No matches found</h3>
+                  <p className="mt-2 text-slate-500">Try adjusting your search terms</p>
+                </>
+              ) : (
+                <>
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-slate-100">
+                    <FolderOpen className="h-8 w-8 text-slate-400" />
+                  </div>
+                  <h3 className="mt-4 text-lg font-medium text-slate-600">No places yet</h3>
+                  <p className="mt-2 text-slate-500">Import your Google Saved Places to get started</p>
+                  <Link href="/dashboard/import">
+                    <Button className="mt-4 gap-2">
+                      <Upload className="h-4 w-4" />
+                      Import CSV
+                    </Button>
+                  </Link>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        <PlaceDetailModal
+          place={selectedPlace ? {
+            ...selectedPlace,
+            placeId: null,
+            address: null,
+            category: null,
+            folder: typeof selectedPlace.folder === "string" 
+              ? { id: "", name: selectedPlace.folder } 
+              : selectedPlace.folder || { id: "", name: "" },
+          } : null}
+          open={isModalOpen}
+          onOpenChange={setIsModalOpen}
+          onTagAdd={handleTagAdd}
+          onTagRemove={handleTagRemove}
+          availableTags={tags}
+        />
+      </>
     );
   }
 
@@ -261,7 +360,7 @@ export function PlacesGrid({ viewMode = "grid", searchQuery, places }: PlacesGri
               <tr
                 key={place.id}
                 className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer"
-                onClick={() => setSelectedPlace(place.id)}
+                onClick={() => handlePlaceClick(place)}
               >
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2">
@@ -310,8 +409,18 @@ export function PlacesGrid({ viewMode = "grid", searchQuery, places }: PlacesGri
             ))}
             {filteredPlaces.length === 0 && (
               <tr>
-                <td colSpan={5} className="text-center py-12 text-slate-500">
-                  No places found
+                <td colSpan={5} className="text-center py-12">
+                  {searchQuery ? (
+                    <div>
+                      <Search className="h-8 w-8 text-slate-300 mx-auto" />
+                      <p className="mt-2 text-slate-500">No matches found</p>
+                    </div>
+                  ) : (
+                    <div>
+                      <FolderOpen className="h-8 w-8 text-slate-300 mx-auto" />
+                      <p className="mt-2 text-slate-500">No places yet</p>
+                    </div>
+                  )}
                 </td>
               </tr>
             )}

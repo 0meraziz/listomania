@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     const where: {
       userId: string;
       folderId?: string;
-      OR?: Array<{ title: { contains: string; mode: "insensitive" } } | { note: { contains: string; mode: "insensitive" } }>;
+      OR?: Array<{ title: { contains: string; mode: "insensitive" } } | { note: { contains: string; mode: "insensitive" } } | { address: { contains: string; mode: "insensitive" } }>;
       tags?: { some: { tagId: { in: string[] } } };
     } = {
       userId: dbUser.id,
@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
       where.OR = [
         { title: { contains: search, mode: "insensitive" } },
         { note: { contains: search, mode: "insensitive" } },
+        { address: { contains: search, mode: "insensitive" } },
       ];
     }
 

@@ -85,7 +85,7 @@ export default function FolderPage({
 
   if (placesLoading) {
     return (
-      <div className="flex h-full flex-col -m-6 -mt-6">
+      <div className="flex h-full flex-col">
         <Header currentView={viewMode} onViewChange={setViewMode} onSearch={setSearchQuery} />
         <div className="flex-1 overflow-auto p-6">
           <div className="mb-6">
@@ -103,7 +103,7 @@ export default function FolderPage({
   }
 
   return (
-    <div className="flex h-full flex-col -m-6 -mt-6">
+    <div className="flex h-full flex-col">
       <Header
         currentView={viewMode}
         onViewChange={setViewMode}
